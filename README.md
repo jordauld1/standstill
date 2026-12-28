@@ -14,7 +14,7 @@ You need 64-bit Windows 10 or 11 and a gaming graphics card with 4 GB of memory.
 
 When there's a new version, the game's menu offers it, and downloads only what changed.
 
-You can play offline against bots, host a game from the menu, or join a server with an invite: copy the line of text you were sent, choose **Join**, and paste it.
+You can play offline against bots, host a game from the menu, or join a server with an invite: copy the line of text you were sent, choose **Join**, and paste it. If you were given an address and a password instead, type those there.
 
 ## What's in it
 
@@ -31,7 +31,7 @@ It runs at 128 ticks a second. What you see is what you can hit: players are dra
 
 ## Host a game
 
-Choose **Host** in the menu. Press **Esc** for the invite, and send it only to people you want in. Everything sent is encrypted, and without the invite the game doesn't answer at all.
+Choose **Host** in the menu. Press **Esc** for the invite, and send it only to people you want in. You can turn on a password there too, for friends who'd rather type your address and that. Everything sent is encrypted, and nobody else gets any answer at all.
 
 Friends on your home network can join straight away. For anyone else, forward UDP port 27960 on your router to your computer, and put your public address on the page with the invite before you copy it.
 
