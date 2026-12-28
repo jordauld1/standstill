@@ -1,0 +1,23 @@
+# Says what the public half of the key is that's kept here, and whether it's the one the game goes by. The public half is no secret.
+name: Check the update key
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  key:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: jordauld1/standstill-code, ref: "main", ssh-key: "${{ secrets.CODE_KEY }}", persist-credentials: false }
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet build tools/Release -c Release
+      - env: { UPDATE_KEY: "${{ secrets.UPDATE_KEY }}" }
+        run: |
+          test -n "$UPDATE_KEY" || { echo "::error::There's no UPDATE_KEY in the environment 'release' yet. new-key.cmd makes one"; exit 1; }
+          export STANDSTILL_UPDATE_KEY="$RUNNER_TEMP/update-key.pem"; trap 'rm -f "$STANDSTILL_UPDATE_KEY"' EXIT
+          (umask 077; printf '%s\n' "$UPDATE_KEY" > "$STANDSTILL_UPDATE_KEY"); unset UPDATE_KEY
+          dotnet run --no-build --project tools/Release -c Release -- public | tee -a "$GITHUB_STEP_SUMMARY"

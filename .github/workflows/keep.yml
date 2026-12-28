@@ -1,0 +1,17 @@
+# GitHub throws away what's kept between runs once nobody has used it for a week. This uses it, so that the next release is quick to pack and small to fetch (release.yml).
+name: Keep what Godot prepared
+on:
+  schedule:
+    - cron: "17 3 */3 * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  keep:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: client/.godot, key: prepared-4.8-none, restore-keys: prepared-4.8- }
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with: { path: "${{ runner.temp }}/godot", key: godot-4.8-stable-mono-win64 }
