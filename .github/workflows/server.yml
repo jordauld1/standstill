@@ -1,0 +1,108 @@
+# Makes the image that servers run in, ghcr.io/jordauld1/standstill-server, of the version that's out: the commit in the file `version` here, and only if it has a release.
+#   release.yml calls it last, once the tests have passed and the game's release is up
+#   once a month it makes the same version again, for Linux's and .NET's own fixes
+#   by hand, if that went wrong: Actions, Server image, Run workflow
+# Each kind of computer builds its own and tries it. Only when both have started a server and been let in does `latest` change, as nobody's watching the monthly one.
+# The code is private and this is public, so only the finished image is pushed: no cache, and no notes on how it was built, as both would have the code in them. The update key is never near it.
+name: Server image
+on:
+  workflow_call:
+    secrets:
+      CODE_KEY: { required: true }
+  schedule:
+    - cron: "41 4 16 * *"          # after .NET's own fixes, which come on the second Tuesday
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: server-image
+env:
+  IMAGE: ghcr.io/jordauld1/standstill-server
+
+jobs:
+  which:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.is.outputs.version }}
+      code: ${{ steps.is.outputs.code }}
+      go: ${{ steps.is.outputs.go }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: is
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          read -r v code < version; echo "$v $code" | grep -qE '^[0-9]+(\.[0-9]+)+ [0-9a-f]{40}$' || { echo "::error::The file version should hold a number and a commit"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"; echo "code=$code" >> "$GITHUB_OUTPUT"
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$v" --silent 2>/tmp/no; then echo "go=true" >> "$GITHUB_OUTPUT"
+          elif grep -q "HTTP 404" /tmp/no; then echo "$v isn't out, so nothing's made" | tee -a "$GITHUB_STEP_SUMMARY"; echo "go=false" >> "$GITHUB_OUTPUT"
+          else cat /tmp/no; exit 1; fi
+
+  make:
+    needs: which
+    if: needs.which.outputs.go == 'true'
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, on: ubuntu-latest }
+          - { arch: arm64, on: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.which.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { repository: jordauld1/standstill-code, ref: "${{ needs.which.outputs.code }}", ssh-key: "${{ secrets.CODE_KEY }}", persist-credentials: false }
+      - name: Build
+        run: |
+          docker build --pull --provenance=false --sbom=false -t it \
+            --label org.opencontainers.image.version="$VERSION" --label org.opencontainers.image.title="Standstill server" --label org.opencontainers.image.source="https://github.com/$GITHUB_REPOSITORY" \
+            --label org.opencontainers.image.description="A server for the game Standstill. How to run it: https://github.com/$GITHUB_REPOSITORY" --label org.opencontainers.image.licenses="LicenseRef-All-rights-reserved" .
+      - name: There's none of the code in it
+        run: |
+          id=$(docker create it); docker export "$id" | tar t > files; docker rm "$id" > /dev/null
+          grep -E '^game/' files | grep -v '^game/maps/' ; ! grep -iE '\.(cs|csproj|slnx|pdb|godot|props|gd)$|^(work|src|out)/' files || { echo "::error::That shouldn't be in it"; exit 1; }
+          grep -qx 'game/Standstill.Server.dll' files
+      - name: It starts, shut in as it will be, and lets somebody in
+        run: |
+          mkdir data; chmod 700 data; [ "$(docker run --rm --network none it version | cut -d' ' -f1)" = "$VERSION" ]
+          docker run -d --name try --network none --user "$(id -u):$(id -g)" --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m --pids-limit 100 -e STANDSTILL_HOME=127.0.0.1 -e STANDSTILL_MAP=cistern -e STANDSTILL_MODE=5v5 -e STANDSTILL_BOTS=10 -v "$PWD/data:/data" it
+          for i in $(seq 10); do sleep 3; [ "$(docker exec try standstill check)" != yes ] || break; done
+          docker logs try; [ "$(docker exec try standstill check)" = yes ]; [ "$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' try)" = "running 0" ]; docker rm -f try > /dev/null
+          # Every computer has to work a match out alike, or people are pulled about. One number says how 20,000 ticks came out.
+          docker run --rm --network none it mark | tee "mark-$ARCH"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "mark-${{ matrix.arch }}", path: "mark-${{ matrix.arch }}", if-no-files-found: error, retention-days: 3 }
+      - name: Push it, under a name nobody runs
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          trap 'docker logout ghcr.io' EXIT; printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag it "$IMAGE:build-$ARCH"; docker push -q "$IMAGE:build-$ARCH"
+
+  out:
+    needs: [which, make]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.which.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: mark-*, merge-multiple: true }
+      - name: Both kinds of computer work a match out alike
+        run: test -s mark-amd64 && cmp mark-amd64 mark-arm64
+      - name: Put it out
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          trap 'docker logout ghcr.io' EXIT; printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$IMAGE:$VERSION" -t "$IMAGE:latest" "$IMAGE:build-amd64" "$IMAGE:build-arm64"
+          docker logout ghcr.io; docker manifest inspect "$IMAGE:latest" > /dev/null || echo "::warning::Nobody can fetch it without signing in. The package has to be made public, once: github.com/$GITHUB_REPOSITORY_OWNER, Packages, standstill-server, Package settings"
+          echo "Out: $IMAGE:$VERSION" | tee -a "$GITHUB_STEP_SUMMARY"

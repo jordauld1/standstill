@@ -35,6 +35,8 @@ Choose **Host** in the menu. Press **Esc** for the invite, and send it only to p
 
 Friends on your home network can join straight away. For anyone else, forward UDP port 27960 on your router to your computer, and put your public address on the page with the invite before you copy it.
 
+A server that goes on without you runs on Linux with Docker and keeps itself up to date, or on Windows from the game's folder: see [how to run one](server.md).
+
 ## Copyright
 
 © 2026 jordauld1. All rights reserved. The game is free to download from this page and play. Please don't copy, change, share or sell it without asking first. The parts made by others keep their own licences, which come with the game in its `licences` folder.

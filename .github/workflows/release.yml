@@ -154,5 +154,15 @@ jobs:
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           sh .github/news.sh "$VERSION" > "$RUNNER_TEMP/news.md"
-          gh release create "v$VERSION" build/release/Standstill-windows.zip build/release/update.list build/release/update.txt -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Standstill $VERSION" --notes-file "$RUNNER_TEMP/news.md" --latest
+          sh deploy/pack.sh build/release/standstill-server.tar.gz          # for people who run a server in Docker: compose.yaml, update.sh and how
+          gh release create "v$VERSION" build/release/Standstill-windows.zip build/release/update.list build/release/update.txt build/release/standstill-server.tar.gz -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Standstill $VERSION" --notes-file "$RUNNER_TEMP/news.md" --latest
           echo "Out: https://github.com/$GITHUB_REPOSITORY/releases/latest" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The image for servers of their own, last, so that nothing about it can hold up the game. If only this goes wrong, run server.yml by hand.
+  server:
+    needs: publish
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/server.yml
+    secrets: { CODE_KEY: "${{ secrets.CODE_KEY }}" }
